@@ -9,6 +9,9 @@ export interface ManifestEntry {
   target: string;
 }
 
+/** 安装方式：upgrade 卸旧版装进固定目录，keep 每版一个版本目录并存 */
+export type InstallMode = "upgrade" | "keep";
+
 export interface ProductConfig {
   appName: string;
   appId: string;
@@ -16,6 +19,7 @@ export interface ProductConfig {
   kit: string;
   windeployqtArgs: string[];
   versionOverride: string;
+  installMode: InstallMode;
   include: ManifestEntry[];
   exclude: string[];
 }
@@ -104,6 +108,7 @@ export function emptyProduct(): ProductConfig {
     kit: "auto",
     windeployqtArgs: [],
     versionOverride: "",
+    installMode: "upgrade",
     include: [],
     exclude: [],
   };

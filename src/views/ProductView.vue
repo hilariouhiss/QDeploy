@@ -340,6 +340,17 @@ const history = computed(() =>
               <input v-model="p.versionOverride" class="input mono" placeholder="不覆盖" />
             </label>
             <label class="field">
+              <span class="lbl"
+                >安装方式<span class="hint">{{
+                  p.installMode === "upgrade" ? "卸旧版，固定目录" : "每版一个版本目录"
+                }}</span></span
+              >
+              <select v-model="p.installMode" class="select">
+                <option value="upgrade">升级 · 卸载旧版，装进固定目录</option>
+                <option value="keep">保留 · 每版一个版本目录并存</option>
+              </select>
+            </label>
+            <label class="field">
               <span class="lbl">windeployqt 额外参数<span class="hint">一行一个</span></span>
               <div class="chips">
                 <button

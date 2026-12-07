@@ -28,6 +28,8 @@ pub struct ProductConfig {
     pub kit: String,
     pub windeployqt_args: Vec<String>,
     pub version_override: String,
+    /// 安装方式：`upgrade` 卸旧版装进固定目录，`keep` 每版一个版本目录并存。
+    pub install_mode: String,
     pub include: Vec<ManifestEntry>,
     pub exclude: Vec<String>,
 }
@@ -41,6 +43,8 @@ impl Default for ProductConfig {
             kit: "auto".into(),
             windeployqt_args: Vec::new(),
             version_override: String::new(),
+            // 老配置没有这个字段时也走保留模式，安装布局维持原样。
+            install_mode: "keep".into(),
             include: Vec::new(),
             exclude: Vec::new(),
         }
@@ -168,6 +172,10 @@ pub fn validate_product(p: &ProductConfig) -> Result<()> {
     if p.exe_path.trim().is_empty() {
         bail!("exe 路径不能为空");
     }
+    let mode = p.install_mode.trim();
+    if !mode.is_empty() && mode != "upgrade" && mode != "keep" {
+        bail!("安装方式只能是 upgrade 或 keep，当前是 {mode}");
+    }
     let exe = PathBuf::from(&p.exe_path);
     let want = format!("{}.exe", p.app_name);
     let got = exe.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -208,6 +216,7 @@ mod tests {
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(back.products[0].app_name, "AlphaTool");
         assert_eq!(back.products[0].kit, "auto");
+        assert_eq!(back.products[0].install_mode, "keep");
         assert_eq!(back.machine.work_root, "D:\\QDeployData");
     }
 
@@ -215,9 +224,30 @@ mod tests {
     fn missing_fields_default() {
         let cfg: Config = serde_json::from_str(r#"{"products":[{"appName":"A"}]}"#).unwrap();
         assert_eq!(cfg.products[0].kit, "auto");
+        assert_eq!(
+            cfg.products[0].install_mode, "keep",
+            "老配置必须继续按保留模式安装"
+        );
         assert!(cfg.machine.work_root.is_empty(), "留空应保持空，界面才有 placeholder");
         assert!(cfg.products[0].include.is_empty());
         assert_eq!(cfg.schema_version, 1);
+    }
+
+    /// 安装方式只认两个值；空串按保留处理，拼错要在保存时就挡住。
+    #[test]
+    fn guards_install_mode() {
+        let mut p = ProductConfig::default();
+        p.app_name = "AlphaTool".into();
+        p.app_id = "9D5A0C45-3B1E-4B7F-9C2A-8E6D1F0A2B33".into();
+        p.exe_path = "D:\\b\\AlphaTool.exe".into();
+
+        assert!(validate_product(&p).is_ok());
+        p.install_mode = "upgrade".into();
+        assert!(validate_product(&p).is_ok());
+        p.install_mode = "".into();
+        assert!(validate_product(&p).is_ok());
+        p.install_mode = "overwrite".into();
+        assert!(validate_product(&p).is_err());
     }
 
     #[test]

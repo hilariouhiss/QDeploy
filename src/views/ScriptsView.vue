@@ -137,6 +137,12 @@ onMounted(() => void load());
           <dd>{{ selectedProduct.kit === "auto" ? "自动识别" : selectedProduct.kit }}</dd>
           <dt>版本覆盖</dt>
           <dd>{{ selectedProduct.versionOverride || "未填" }}</dd>
+          <dt>安装方式</dt>
+          <dd>
+            {{
+              selectedProduct.installMode === "upgrade" ? "升级（固定目录）" : "保留（版本目录）"
+            }}
+          </dd>
           <dt>工作目录</dt>
           <dd class="mono" :title="workRoot">{{ workRoot }}</dd>
         </dl>
@@ -149,7 +155,7 @@ onMounted(() => void load());
       <pre v-else ref="codeEl" class="code">{{ script?.text ?? (busy ? "正在生成…" : "") }}</pre>
 
       <div v-if="script && selected && !error" class="script-help">
-        <h3>脚本里的 5 个 define</h3>
+        <h3>脚本里的 6 个 define</h3>
         <dl class="kv">
           <dt>AppName</dt>
           <dd>应用名，决定 exe 名和暂存目录名</dd>
@@ -161,6 +167,8 @@ onMounted(() => void load());
           <dd>要打包的暂存目录</dd>
           <dt>OutputDir</dt>
           <dd>安装包输出目录</dd>
+          <dt>IsUpgrade</dt>
+          <dd>1 = 升级模式（卸旧版、固定安装目录），0 = 保留模式（每版一个版本目录）</dd>
         </dl>
       </div>
     </section>
