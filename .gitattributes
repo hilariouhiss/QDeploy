@@ -1,0 +1,3 @@
+# 仓库统一按 LF 检出：oxfmt 默认按 LF 判格式，而 Windows 的 core.autocrlf=true
+# 会把文件检出成 CRLF，导致 pnpm check 对整仓报格式错。固定 eol=lf 后任何机器一致。
+* text=auto eol=lf
