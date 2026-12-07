@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { createStore, flush } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -18,27 +18,90 @@ export interface Live {
   stage: number;
 }
 
-export const store = reactive({
+export type PageName = "products" | "history" | "scripts" | "settings";
+
+export interface AppState {
+  cfg: Config;
+  /** 工作目录留空时后端解析的默认位置，仅用于 placeholder/侧栏显示 */
+  defaultWorkRoot: string;
+  history: RunRecord[];
+  kits: Kit[];
+  page: PageName;
+  /** 脚本页记住上次选中的产品；空串表示内置模板 */
+  scriptApp: string;
+  detail: boolean;
+  current: number;
+  checked: Record<string, boolean>;
+  live: Record<string, Live>;
+  logs: Record<string, string[]>;
+  running: boolean;
+  message: string;
+}
+
+const [state, setState] = createStore<AppState>({
   cfg: {
     schemaVersion: 1,
     machine: { qtRoot: "", isccExe: "", workRoot: "" },
     products: [],
-  } as Config,
-  /** 工作目录留空时后端解析的默认位置，仅用于 placeholder/侧栏显示 */
+  },
   defaultWorkRoot: "",
-  history: [] as RunRecord[],
-  kits: [] as Kit[],
-  page: "products" as "products" | "history" | "scripts" | "settings",
-  /** 脚本页记住上次选中的产品；空串表示内置模板 */
+  history: [],
+  kits: [],
+  page: "products",
   scriptApp: "",
   detail: false,
   current: -1,
-  checked: {} as Record<string, boolean>,
-  live: {} as Record<string, Live>,
-  logs: {} as Record<string, string[]>,
+  checked: {},
+  live: {},
+  logs: {},
   running: false,
   message: "",
 });
+
+/** 只读视图：组件直接读它，Solid 的细粒度依赖会自己接上。 */
+export const store = state;
+
+/**
+ * 唯一写入口。Solid 2 去掉了按键路径的 store setter，只剩 draft 形式，
+ * 所有写入都走这里，免得各视图各写一套。
+ *
+ * Solid 2 的写入默认是排队的：setState 之后立刻读 store 还是旧值，要等一次 flush。
+ * 从 Vue 迁过来的代码到处是「写完马上读」（比如改完路径立刻重新探测），所以这里
+ * 每次写完立刻 flush，把 store 变回同步语义，省得每个调用点自己记着。
+ */
+export function update(fn: (draft: AppState) => void) {
+  setState((draft) => {
+    fn(draft);
+  });
+  flush();
+}
+
+export function setPage(page: PageName) {
+  update((d) => {
+    d.page = page;
+    d.detail = false;
+  });
+}
+
+/** 只切换详情/列表，不动当前页。 */
+export function setDetail(detail: boolean) {
+  update((d) => {
+    d.detail = detail;
+  });
+}
+
+/** 脚本页记住选中的产品，页内切换时用。 */
+export function setScriptApp(name: string) {
+  update((d) => {
+    d.scriptApp = name;
+  });
+}
+
+export function setMessage(message: string) {
+  update((d) => {
+    d.message = message;
+  });
+}
 
 export function currentProduct(): ProductConfig | null {
   return store.cfg.products[store.current] ?? null;
@@ -46,29 +109,54 @@ export function currentProduct(): ProductConfig | null {
 
 /** 打开安装脚本页；传了产品名就定位到它。 */
 export function openScripts(appName?: string) {
-  if (appName) store.scriptApp = appName;
-  store.detail = false;
-  store.page = "scripts";
+  update((d) => {
+    if (appName) d.scriptApp = appName;
+    d.detail = false;
+    d.page = "scripts";
+  });
+}
+
+export function openProduct(index: number) {
+  update((d) => {
+    d.current = index;
+    d.detail = true;
+  });
+}
+
+/** 从发版记录直接跳到某个产品的详情。 */
+export function gotoProduct(index: number) {
+  update((d) => {
+    d.current = index;
+    d.detail = true;
+    d.page = "products";
+  });
 }
 
 export async function loadConfig() {
-  store.cfg = await invoke<Config>("load_config");
-  store.defaultWorkRoot = await invoke<string>("default_work_root");
+  const cfg = await invoke<Config>("load_config");
+  const defaultWorkRoot = await invoke<string>("default_work_root");
   const warning = await invoke<string | null>("take_load_warning");
-  if (warning) store.message = warning;
+  update((d) => {
+    d.cfg = cfg;
+    d.defaultWorkRoot = defaultWorkRoot;
+    if (warning) d.message = warning;
+  });
 }
 
 export async function fetchHistory() {
-  store.history = await invoke<RunRecord[]>("load_history");
+  const history = await invoke<RunRecord[]>("load_history");
+  update((d) => {
+    d.history = history;
+  });
 }
 
 export async function saveConfig(): Promise<boolean> {
   try {
     await invoke("save_config", { cfg: store.cfg });
-    store.message = "已保存";
+    setMessage("已保存");
     return true;
   } catch (e) {
-    store.message = "保存失败：" + String(e);
+    setMessage("保存失败：" + String(e));
     return false;
   }
 }
@@ -92,8 +180,86 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export async function scanKits() {
-  store.kits = await invoke<Kit[]>("scan_kits", { qtRoot: store.cfg.machine.qtRoot });
+  const kits = await invoke<Kit[]>("scan_kits", { qtRoot: store.cfg.machine.qtRoot });
+  update((d) => {
+    d.kits = kits;
+  });
 }
+
+/* ---------- 产品字段写入 ---------- */
+
+export function patchProduct(index: number, patch: Partial<ProductConfig>) {
+  update((d) => {
+    const p = d.cfg.products[index];
+    if (p) Object.assign(p, patch);
+  });
+}
+
+export function patchMachine(patch: Partial<Config["machine"]>) {
+  update((d) => {
+    Object.assign(d.cfg.machine, patch);
+  });
+}
+
+export function addProduct(product: ProductConfig): number {
+  const index = store.cfg.products.length;
+  update((d) => {
+    d.cfg.products.push(product);
+    d.current = index;
+    d.detail = true;
+  });
+  return index;
+}
+
+export function addInclude(index: number, entries: { source: string; target: string }[]) {
+  update((d) => {
+    d.cfg.products[index]?.include.push(...entries);
+  });
+}
+
+export function setInclude(
+  index: number,
+  at: number,
+  patch: Partial<{ source: string; target: string }>,
+) {
+  update((d) => {
+    const row = d.cfg.products[index]?.include[at];
+    if (row) Object.assign(row, patch);
+  });
+}
+
+export function removeInclude(index: number, at: number) {
+  update((d) => {
+    d.cfg.products[index]?.include.splice(at, 1);
+  });
+}
+
+export function addExclude(index: number) {
+  update((d) => {
+    d.cfg.products[index]?.exclude.push("");
+  });
+}
+
+export function setExclude(index: number, at: number, value: string) {
+  update((d) => {
+    const list = d.cfg.products[index]?.exclude;
+    if (list && at < list.length) list[at] = value;
+  });
+}
+
+export function removeExclude(index: number, at: number) {
+  update((d) => {
+    d.cfg.products[index]?.exclude.splice(at, 1);
+  });
+}
+
+export function toggleChecked(name: string) {
+  update((d) => {
+    d.checked[name] = !d.checked[name];
+  });
+}
+
+/* ---------- 运行历史与日志 ---------- */
 
 /** history.json is appended oldest-first, so the newest run is the last match. */
 export function lastRun(appName: string): RunRecord | null {
@@ -154,68 +320,80 @@ export function checkedNames(): string[] {
 export async function startRun(stage: Stages, names?: string[]) {
   const target = names && names.length ? names : checkedNames();
   if (target.length === 0) {
-    store.message = "先勾选要跑的产品";
+    setMessage("先勾选要跑的产品");
     return;
   }
   if (!(await saveConfig())) return;
-  for (const n of target) store.logs[n] = [];
-  store.running = true;
-  store.message = "";
+  update((d) => {
+    for (const n of target) d.logs[n] = [];
+    d.running = true;
+    d.message = "";
+  });
   try {
     await invoke("start_run", { appNames: target, stage });
   } catch (e) {
-    store.running = await invoke<boolean>("is_running").catch(() => false);
-    store.message = String(e);
+    const running = await invoke<boolean>("is_running").catch(() => false);
+    update((d) => {
+      d.running = running;
+      d.message = String(e);
+    });
   }
 }
 
 /** 在资源管理器里打开目录；给安装包文件就打开它所在的那层。 */
 export async function openDir(path: string) {
   if (!path.trim()) {
-    store.message = "还没设置路径";
+    setMessage("还没设置路径");
     return;
   }
   try {
     await invoke("open_dir", { path });
   } catch (e) {
-    store.message = String(e);
+    setMessage(String(e));
   }
 }
 
 export async function cancelRun() {
   await invoke("cancel_run");
-  store.message = "已请求停止：当前产品结束后不再继续";
+  setMessage("已请求停止：当前产品结束后不再继续");
 }
 
 export async function clearStaging() {
   const names = store.cfg.products.map((p) => p.appName);
   const msgs = await invoke<string[]>("clear_staging", { appNames: names });
-  store.message = msgs.join("；");
+  setMessage(msgs.join("；"));
 }
 
 export async function wireEvents() {
   await listen<ProductRunEvent>("run://product", async (e) => {
     const p = e.payload;
-    const prev = store.live[p.appName];
-    store.live[p.appName] = {
-      status: p.status,
-      stage: p.stage >= 0 ? p.stage : p.status === "running" ? -1 : prev ? prev.stage : -1,
-    };
+    update((d) => {
+      const prev = d.live[p.appName];
+      d.live[p.appName] = {
+        status: p.status,
+        stage: p.stage >= 0 ? p.stage : p.status === "running" ? -1 : prev ? prev.stage : -1,
+      };
+    });
     if (p.status !== "running") await fetchHistory();
   });
   await listen<LogEvent>("run://log", (e) => {
     const p = e.payload;
-    if (!store.logs[p.appName]) store.logs[p.appName] = [];
-    store.logs[p.appName].push(p.line);
+    update((d) => {
+      const lines = d.logs[p.appName];
+      if (lines) lines.push(p.line);
+      else d.logs[p.appName] = [p.line];
+    });
   });
   await listen<{ ok: number; failed: number; cancelled: number }>("run://done", (e) => {
-    store.running = false;
-    for (const [name, live] of Object.entries(store.live)) {
-      if (live.status === "running") store.live[name] = { status: "failed", stage: live.stage };
-    }
     const { ok, failed, cancelled } = e.payload;
-    store.message = cancelled
-      ? `已停止：成功 ${ok}，失败 ${failed}，未运行 ${cancelled}`
-      : `完成：成功 ${ok}，失败 ${failed}`;
+    update((d) => {
+      d.running = false;
+      for (const [name, live] of Object.entries(d.live)) {
+        if (live.status === "running") d.live[name] = { status: "failed", stage: live.stage };
+      }
+      d.message = cancelled
+        ? `已停止：成功 ${ok}，失败 ${failed}，未运行 ${cancelled}`
+        : `完成：成功 ${ok}，失败 ${failed}`;
+    });
   });
 }

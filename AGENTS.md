@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生成 iss → ISCC 出安装包」这条手工链路变成可重复、可检查、可批量执行的流水线。Tauri 2 应用，前端 Vue 3 + TypeScript + Vite（`src/`），后端 Rust（`src-tauri/src/`），两者只通过 Tauri command 与事件通信。`design/` 是图标源与画图脚本，不参与构建。
+QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生成 iss → ISCC 出安装包」这条手工链路变成可重复、可检查、可批量执行的流水线。Tauri 2 应用，前端 SolidJS 2 + TypeScript + Vite（`src/`，组件是 `.tsx`），后端 Rust（`src-tauri/src/`），两者只通过 Tauri command 与事件通信。`design/` 是图标源与画图脚本，不参与构建。
 
 ## 环境与首次启动
 
@@ -19,13 +19,15 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 | 场景                           | 命令                                                                                                              |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | 全仓检查（格式 + lint + 类型） | `pnpm check`（即 `vp check`；这就是门禁）                                                                         |
-| 前端单个文件的格式与 lint      | `pnpm exec vp check src/views/ProductView.vue`（换成你改的文件）                                                  |
+| 前端单个文件的格式与 lint      | `pnpm exec vp check src/views/ProductView.tsx`（换成你改的文件）                                                  |
 | 文档格式（只查 .md）           | `pnpm exec vp check --no-lint AGENTS.md`（只给 .md 路径时 lint 阶段会报“没有可 lint 的文件”，所以要 `--no-lint`） |
 | 后端单测（全量）               | `cargo test --manifest-path src-tauri/Cargo.toml`                                                                 |
 | 单个后端测试                   | `cargo test --manifest-path src-tauri/Cargo.toml probe::`（按名字过滤）                                           |
 | 前端能否构建                   | `pnpm build`（即 `vp build`，产物进 `dist/`）                                                                     |
 
-- `pnpm check`（即 `vp check`）跑格式 + lint + 类型检查，但本仓库没有配置 `lint.options.typeCheck`，也没装 vue-tsc——`.vue` 不做类型检查，类型错误只能靠编辑器或运行时发现。
+- `pnpm check`（即 `vp check`）跑格式 + lint。前端是 `.tsx`，`vp check` 不做完整类型校验，类型错误用 `pnpm exec tsc -p tsconfig.json --noEmit` 查。
+- 行尾统一靠 `.gitattributes` 的 `* text=auto eol=lf`：oxfmt 按 LF 判格式，仓库以 LF 存储。若某台机器上 `pnpm check` 对整仓报格式错，多半是那个 clone 没带上 `.gitattributes` 把文件检出成了 CRLF——重新检出或 `vp check --fix` 归一即可，不要把 formatter 改成接受 CRLF。
+- `pnpm-workspace.yaml` 是必需的：只放 `minimumReleaseAgeExclude`，豁免 Solid 2 这类刚发布的包。删掉后 `pnpm install` 会被供应链策略拒绝。
 - 前端没有测试文件（`pnpm test` 是 `vp test`，暂无用例）；前端改动靠 `pnpm tauri dev` 手测。
 - 仓库没有 CI，上述本地检查就是全部门禁。
 - `cargo fmt --check` 全仓本来就不干净（既有），不要顺手整体格式化 Rust；新代码跟所在文件的现有风格即可。
@@ -43,9 +45,9 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 | `src-tauri/src/iss.rs`      | 生成 `<应用名>.iss`（6 个 define + include 模板）；模板 `src-tauri/templates/common_setup.iss` 用 `include_str!` 编进 exe   |
 | `src-tauri/src/config.rs`   | `config.json` 读写与校验（应用名字符、36 位 GUID 等）                                                                       |
 | `src-tauri/src/history.rs`  | `history.json`，保留最近 300 条                                                                                             |
-| `src/store.ts`              | 前端唯一 reactive store；所有 invoke 与事件订阅集中在这                                                                     |
+| `src/store.ts`              | 前端唯一 store（Solid `createStore` + `update()` 同步写）；所有 invoke 与事件订阅集中在这                                   |
 | `src/views/`                | `ProductsView`（列表）/ `ProductView`（详情）/ `HistoryView`（发版记录）/ `ScriptsView`（安装脚本）/ `SettingsView`（设置） |
-| `src/components/`           | `Ledger.vue` 九阶段进度条、`ManifestEditor.vue` 文件清单                                                                    |
+| `src/components/`           | `Ledger.tsx` 九阶段进度条、`ManifestEditor.tsx` 文件清单                                                                    |
 
 分层规则：
 
@@ -57,10 +59,11 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 ## 约定
 
 - Rust：edition 2021；单测写在同一文件的 `#[cfg(test)] mod tests`；command 边界用 `Result<T, String>`，内部用 anyhow；错误文案是给用户看的中文。
-- 前端：Vue 3 `<script setup lang="ts">`，2 空格、双引号、分号；样式以手写 CSS 类为主（`src/style.css` 里的 `.btn` / `.input` / `.mtable` / `.panel` 等），Tailwind 只做 `@import "tailwindcss"`；字体是随包 woff2，不要引 CDN。
+- 前端：SolidJS 2 + TSX（`jsxImportSource: "@solidjs/web"`），2 空格、双引号、分号；样式以手写 CSS 类为主（`src/style.css` 里的 `.btn` / `.input` / `.mtable` / `.panel` 等），Tailwind 只做 `@import "tailwindcss"`；字体是随包 woff2，不要引 CDN。交互控件（Tabs、Checkbox）用 Kobalte 2。
+- Solid 2 的坑（本项目 2026-12 从 Vue 3 迁到 Solid 2 时踩过，别再犯）：`createStore` 的写入默认排队，写完立刻读是旧值，所以 store 统一走 `store.ts` 的 `update()`（内部 `flush()`）；没有 `onMount`（用 `onSettled`）、没有 `batch` / `Index` / `solid-js/store` 子路径；`createEffect` 要两个参数（compute + effect）；`classList` 已移除，用 `class={["a", { b: cond }]}`；`render()` 是追加到容器，不清空，挂载前要自己清 `#app`。
 - 界面克制：静止界面只有失败项带颜色，运行中的阶段用唯一的蓝色。
-- 首帧由 `index.html` 直接画出、`src/main.ts` 兜底错误面板；不要让启动界面依赖 JS 才能显示。
-- 自绘标题栏：`decorations: false`，拖动区用 `data-tauri-drag-region`（见 `App.vue`）。
+- 首帧由 `index.html` 直接画出、`src/main.tsx` 兜底错误面板（用 Solid 的 `<Errored>` 边界）；不要让启动界面依赖 JS 才能显示。
+- 自绘标题栏：`decorations: false`，拖动区用 `data-tauri-drag-region`（见 `App.tsx`）。
 
 ## 测试
 

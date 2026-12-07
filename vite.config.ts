@@ -1,10 +1,10 @@
 import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 
 // Tauri drives this dev server on a fixed port.
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [solid(), tailwindcss()],
   clearScreen: false,
   server: {
     port: 1420,
