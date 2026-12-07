@@ -29,7 +29,7 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 - 行尾统一靠 `.gitattributes` 的 `* text=auto eol=lf`：oxfmt 按 LF 判格式，仓库以 LF 存储。若某台机器上 `pnpm check` 对整仓报格式错，多半是那个 clone 没带上 `.gitattributes` 把文件检出成了 CRLF——重新检出或 `vp check --fix` 归一即可，不要把 formatter 改成接受 CRLF。
 - `pnpm-workspace.yaml` 是必需的：只放 `minimumReleaseAgeExclude`，豁免 Solid 2 这类刚发布的包。删掉后 `pnpm install` 会被供应链策略拒绝。
 - 前端没有测试文件（`pnpm test` 是 `vp test`，暂无用例）；前端改动靠 `pnpm tauri dev` 手测。
-- 仓库没有 CI，上述本地检查就是全部门禁。
+- CI 在 `.github/workflows/`：`ci.yml` 在 push 到 `main` 时跑上面这些门禁，`release.yml` 在推 `v*` tag 时先跑门禁、再构建安装包并建 Release。两者用同一个组合 action `.github/actions/setup`（Node 24 + pnpm + Rust + 缓存）。
 - `cargo fmt --check` 全仓本来就不干净（既有），不要顺手整体格式化 Rust；新代码跟所在文件的现有风格即可。
 
 ## 代码地图
@@ -76,6 +76,16 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 - Conventional Commits，英文小写，例：`fix(probe): classify by import DLL names, not symbols`、`feat(manifest): add files with one multi-select pick`。
 - 一个逻辑改动一个 commit。
 - 不要提交生成目录：`dist/`、`src-tauri/target/`、`src-tauri/gen/`（已在 `.gitignore`）。
+
+## 发布
+
+发版靠 tag，`release.yml` 会构建 MSI + NSIS 并建 GitHub Release：
+
+1. 三处版本号改成一致：`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`（`tauri build` 按 `tauri.conf.json` 定安装包名，tag 与它不一致会让产物版本对不上）。改完 `cargo metadata` 会顺手更新 `Cargo.lock`。
+2. 提交 `chore(release): bump the version to X.Y.Z`。
+3. `git tag -a vX.Y.Z -m "..."`，然后先推 commit、再推 tag。
+
+Release 正文由 GitHub 从提交历史自动生成，不要手写。
 
 ## 危险区与陷阱
 

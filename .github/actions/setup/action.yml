@@ -1,0 +1,20 @@
+name: Set up the toolchain
+description: Node, pnpm, Rust and build caches for the Windows Tauri build.
+
+runs:
+  using: composite
+  steps:
+    # pnpm version comes from package.json's packageManager field (12.3.4).
+    - uses: pnpm/action-setup@v6
+
+    - uses: actions/setup-node@v7
+      with:
+        # vite-plus needs ^22.18 || ^24.11 || >=26; 24 is the current LTS line.
+        node-version: 24
+        cache: pnpm
+
+    - uses: dtolnay/rust-toolchain@stable
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src-tauri

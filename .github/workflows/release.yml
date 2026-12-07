@@ -1,0 +1,57 @@
+name: Release
+
+# 推 v* tag 才发布：先过和 CI 相同的门禁，再出 MSI 与 NSIS 安装包并建 Release。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format and lint
+        run: pnpm check
+
+      - name: Type-check
+        run: pnpm exec tsc -p tsconfig.json --noEmit
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  build:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # version 从 tauri.conf.json 读，所以 tag、package.json、tauri.conf.json 三处要一致。
+      - name: Build the installers
+        run: pnpm tauri build
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v3
+        with:
+          # Release 正文由 GitHub 从提交历史自动生成，不必手写。
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe

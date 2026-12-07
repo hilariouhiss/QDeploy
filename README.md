@@ -10,6 +10,16 @@
     pnpm check          # 格式 + lint
     cargo test --manifest-path src-tauri/Cargo.toml
 
+## 发布
+
+推 `v*` tag 触发 GitHub Actions，构建 MSI 与 NSIS 安装包并创建 Release（安装包从 Release 页面下载）。提交到 `main` 只跑检查，不发版。
+
+    # 先把 package.json、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 的版本号改成一致
+    git commit -am "chore(release): bump the version to X.Y.Z"
+    git tag -a vX.Y.Z -m "vX.Y.Z"
+    git push origin main
+    git push origin vX.Y.Z
+
 ## 界面
 
 左上角的九格是这套工具的核心：**九个阶段**（预检 / 清空 / 拷 exe / 拷清单 / windeployqt / 排除 / 生成 iss / ISCC / 清理）。列表里它是一条九段进度条，详情里是九格时间轴加每格耗时；红色那格就是停下的地方。静止界面只有失败项带颜色，运行中的阶段用唯一的蓝色。
