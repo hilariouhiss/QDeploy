@@ -1,6 +1,6 @@
 [package]
 name = "qdeploy"
-version = "0.1.0"
+version = "0.2.0"
 description = "QDeploy"
 edition = "2021"
 
