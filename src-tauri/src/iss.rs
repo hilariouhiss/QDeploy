@@ -153,6 +153,23 @@ mod tests {
         );
     }
 
+    /// 版本号只用来命名安装包和做同版本检测：安装目录、快捷方式、Add/Remove 显示名都不带它。
+    #[test]
+    fn install_path_and_display_name_drop_the_version() {
+        let default_dir = TEMPLATE.split("function GetDefaultDirName").nth(1).expect("模板要有 GetDefaultDirName");
+        assert!(!default_dir.contains("{#AppVersion}"), "默认安装目录不能再拼版本号");
+        assert!(
+            TEMPLATE.lines().any(|l| l == "AppVerName={#AppName}"),
+            "「程序和功能」里的显示名只带应用名"
+        );
+        for dir in ["{autoprograms}", "{autodesktop}"] {
+            assert!(
+                !TEMPLATE.lines().any(|l| l.contains(dir) && l.contains("{#AppVersion}")),
+                "{dir} 快捷方式名不能带版本号"
+            );
+        }
+    }
+
     #[test]
     fn template_script_needs_no_config() {
         let script = script_for(&Config::default(), None).unwrap();

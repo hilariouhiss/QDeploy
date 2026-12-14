@@ -24,7 +24,7 @@
 AppId={{{#AppGuid}}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName}
 AppPublisher=Chengdu Chuangkesheng Electronic Technology Co., Ltd.
 AppPublisherURL=https://www.cdcks.net/
 AppSupportURL=https://www.cdcks.net/
@@ -61,8 +61,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#AppName} {#AppVersion}"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\{#AppName} {#AppVersion}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Code]
 procedure SplitCommandLine(CommandLine: String; var ExePath: String; var Params: String);
@@ -169,11 +169,35 @@ begin
   end;
 end;
 
+function LooksLikeVersionDir(const Name: String): Boolean;
+var
+  S: String;
+  I, Dots: Integer;
+begin
+  Result := False;
+  S := Name;
+  if S <> '' then
+    if (S[1] = 'v') or (S[1] = 'V') then
+      Delete(S, 1, 1);
+  if S = '' then
+    Exit;
+
+  Dots := 0;
+  for I := 1 to Length(S) do
+  begin
+    if S[I] = '.' then
+      Inc(Dots)
+    else if (S[I] < '0') or (S[I] > '9') then
+      Exit;
+  end;
+  Result := Dots > 0;
+end;
+
 function GetDefaultDirName(Param: String): String;
 var
   SubKey: String;
   InstallLocation: String;
-  ParentDir: String;
+  LastPart: String;
   LastSlash: Integer;
 begin
   SubKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{' + '{#AppGuid}' + '}_is1';
@@ -185,19 +209,28 @@ begin
 
   if InstallLocation <> '' then
   begin
-    { 从旧版本路径中提取父目录：
-      例如 C:\Program Files\SATB\v1.1.5 或 C:\Program Files\SATB\v1.1.5\
-      均会得到 C:\Program Files\SATB，然后拼接当前版本目录。 }
+    { 旧安装可能装在 <父目录>\<版本号>（例如 C:\Program Files\SATB\v1.1.5）：
+      默认回到父目录，新版目录不再带版本号；已经不带版本号的目录原样沿用。 }
     StringChangeEx(InstallLocation, '/', '\', True);
+    while Length(InstallLocation) > 3 do
+    begin
+      if InstallLocation[Length(InstallLocation)] <> '\' then
+        Break;
+      Delete(InstallLocation, Length(InstallLocation), 1);
+    end;
 
     LastSlash := RPos('\', InstallLocation);
     if LastSlash > 0 then
-      ParentDir := Copy(InstallLocation, 1, LastSlash - 1)
-    else
-      ParentDir := InstallLocation;
-
-    Result := ParentDir + '\{#AppVersion}';
+    begin
+      LastPart := Copy(InstallLocation, LastSlash + 1, MaxInt);
+      if LooksLikeVersionDir(LastPart) then
+        Result := Copy(InstallLocation, 1, LastSlash - 1)
+      else
+        Result := InstallLocation;
+    end
+      else
+      Result := InstallLocation;
   end
     else
-    Result := ExpandConstant('{autopf}') + '\{#AppName}\{#AppVersion}';
+    Result := ExpandConstant('{autopf}') + '\{#AppName}';
 end;
