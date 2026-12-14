@@ -182,6 +182,17 @@ export async function openDir(path: string) {
   }
 }
 
+/** 把安装包文件放进剪贴板，可直接粘贴到聊天窗口或资源管理器。 */
+export async function copyInstaller(path: string): Promise<boolean> {
+  try {
+    await invoke("copy_installer", { path });
+    return true;
+  } catch (e) {
+    store.message = String(e);
+    return false;
+  }
+}
+
 export async function cancelRun() {
   await invoke("cancel_run");
   store.message = "已请求停止：当前产品结束后不再继续";

@@ -1,4 +1,5 @@
 mod batch;
+mod clipboard;
 mod config;
 mod history;
 mod iss;
@@ -123,6 +124,12 @@ fn clear_staging(state: State<'_, AppState>, app_names: Vec<String>) -> Vec<Stri
     messages
 }
 
+/// 把安装包文件整个放进剪贴板（CF_HDROP），前端只用来一键复制安装包。
+#[tauri::command]
+fn copy_installer(path: String) -> Result<(), String> {
+    clipboard::copy_installer(&path)
+}
+
 /// Explorer 只认目录：给文件就打开它所在的那层；文件已被删/改名时同样退到那层。
 fn dir_to_open(path: &str) -> Result<std::path::PathBuf, String> {
     let p = std::path::Path::new(path.trim());
@@ -177,7 +184,8 @@ pub fn run() {
             cancel_run,
             is_running,
             clear_staging,
-            open_dir
+            open_dir,
+            copy_installer
         ])
         .run(tauri::generate_context!())
         .expect("QDeploy failed to start");

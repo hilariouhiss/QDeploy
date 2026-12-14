@@ -7,6 +7,7 @@ import {
   formatWhen,
   formatMs,
   checkedNames,
+  copyInstaller,
   startRun,
   cancelRun,
 } from "../store";
@@ -120,6 +121,22 @@ function onRowKey(e: KeyboardEvent, i: number) {
 
 function retry(name: string) {
   void startRun("package", [name]);
+}
+
+/** 最近一次成功运行产出的安装包；从未运行、失败、仅部署都是空串。 */
+function installerOf(name: string) {
+  const r = lastRun(name);
+  return r && r.ok ? r.installer : "";
+}
+
+const copied = ref("");
+let copiedTimer = 0;
+
+async function copyPackage(name: string) {
+  if (!(await copyInstaller(installerOf(name)))) return;
+  copied.value = name;
+  clearTimeout(copiedTimer);
+  copiedTimer = window.setTimeout(() => (copied.value = ""), 1200);
 }
 
 function addProduct() {
@@ -261,6 +278,14 @@ const run = (s: "deploy" | "package" | "both") => startRun(s);
         />
       </div>
       <div class="cell act">
+        <button
+          v-if="!store.running && installerOf(p.appName)"
+          class="btn sm"
+          :title="'复制安装包文件到剪贴板：' + installerOf(p.appName)"
+          @click.stop="copyPackage(p.appName)"
+        >
+          {{ copied === p.appName ? "已复制" : "复制安装包" }}
+        </button>
         <button
           v-if="lastRun(p.appName) && !lastRun(p.appName)!.ok && !store.running"
           class="btn sm"
