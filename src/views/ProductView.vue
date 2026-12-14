@@ -49,6 +49,28 @@ async function copyLog() {
 }
 
 const probe = ref("");
+/** exe 里读到的完整版本号；切到「手动覆盖」时拿它当默认值。 */
+const exeVersion = ref("");
+/** 「版本覆盖」下拉的状态：exe 没版本资源时值是空的，但下拉要能停在「手动覆盖」。 */
+const overrideOn = ref(false);
+watch(
+  () => p.value?.appId,
+  () => (overrideOn.value = !!(p.value?.versionOverride.trim() ?? "")),
+  { immediate: true },
+);
+
+function setOverride(on: boolean) {
+  overrideOn.value = on;
+  if (!p.value) return;
+  if (!on) p.value.versionOverride = "";
+  else if (!p.value.versionOverride.trim()) p.value.versionOverride = exeVersion.value;
+}
+
+function onOverrideChange(e: Event) {
+  const el = e.target as HTMLSelectElement | null;
+  setOverride(el?.value === "on");
+}
+
 /** 共享的安装包目录；最后一次运行没出安装包时也用它兜底打开。 */
 const installerRoot = ref("");
 onMounted(async () => {
@@ -62,14 +84,17 @@ onMounted(async () => {
 async function refreshProbe() {
   if (!p.value || !p.value.exePath) {
     probe.value = "";
+    exeVersion.value = "";
     return;
   }
   try {
     const info = await invoke<ProbeInfo>("probe_exe", { path: p.value.exePath });
     if (!info.ok) {
       probe.value = "无法识别：" + info.error;
+      exeVersion.value = "";
       return;
     }
+    exeVersion.value = info.versionFull;
     const kit = await invoke<any>("resolve_kit", {
       exePath: p.value.exePath,
       kit: p.value.kit,
@@ -79,6 +104,7 @@ async function refreshProbe() {
       "Qt" + info.qtMajor + " / " + info.archBits + " 位 / " + info.compiler + " → " + kit.id;
   } catch (e) {
     probe.value = String(e);
+    exeVersion.value = "";
   }
 }
 
@@ -335,11 +361,21 @@ const history = computed(() =>
                 <option v-for="k in store.kits" :key="k.id" :value="k.id">{{ k.id }}</option>
               </select>
             </label>
-            <label class="field">
-              <span class="lbl">版本覆盖<span class="hint">留空读 exe</span></span>
-              <input v-model="p.versionOverride" class="input mono" placeholder="不覆盖" />
-            </label>
-            <label class="field">
+            <div class="field">
+              <span class="lbl">版本覆盖<span class="hint">默认读 exe</span></span>
+              <select class="select" :value="overrideOn ? 'on' : 'off'" @change="onOverrideChange">
+                <option value="off">不覆盖（读 exe）</option>
+                <option value="on">手动覆盖</option>
+              </select>
+              <input
+                v-if="overrideOn"
+                v-model="p.versionOverride"
+                class="input mono"
+                style="margin-top: 6px"
+                placeholder="完整版本号，如 2.3.4.5"
+              />
+            </div>
+            <div class="field">
               <span class="lbl">windeployqt 额外参数<span class="hint">一行一个</span></span>
               <div class="chips">
                 <button
@@ -359,7 +395,7 @@ const history = computed(() =>
                 rows="2"
                 placeholder="--no-translations"
               ></textarea>
-            </label>
+            </div>
           </div>
         </section>
 
