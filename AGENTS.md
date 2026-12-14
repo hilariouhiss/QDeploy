@@ -82,6 +82,6 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 - `probe.rs` 的 PE 导入项必须用 `Import.dll`（库名），不能回到 `Import.name`（函数符号）：用 `name` 会把所有 Qt exe 误判成「不是 Qt 程序」。
 - 只支持 64 位；README 写明 MSVC 套件未支持，别往那个方向扩。
 - `src-tauri/icons/` 是生成物但纳入版本库：改图标只动 `design/app-icon.png`（`design/gen-icon.cjs` 重画）再 `pnpm tauri icon` 生成整套，不要手改单个尺寸文件。
-- `vite.config.ts` 忽略监听 `src-tauri/**`（`target` 会造成 EBUSY / 白屏），别去掉。
+- `vite.config.ts` 忽略监听 `src-tauri/**`（`target` 会造成 EBUSY / 白屏），别去掉；`server.host = 127.0.0.1` 与 `tauri.conf.json` 的 `devUrl` 必须指同一个地址，否则 `tauri dev` 会一直等前端服务器（localhost 可能先解析到 `::1`）。
 - 1420 端口是 strictPort：被占用时 `pnpm tauri dev` 直接失败。
 - 不要把本机路径、用户名、密钥写进仓库文件或测试。
