@@ -65,12 +65,14 @@ export async function fetchHistory() {
 export async function saveConfig(): Promise<boolean> {
   try {
     await invoke("save_config", { cfg: store.cfg });
-    store.message = "已保存";
-    return true;
   } catch (e) {
     store.message = "保存失败：" + String(e);
     return false;
   }
+  // 改名时后端把历史记录迁到了新名字，界面要重新读一次才对得上。
+  await fetchHistory().catch(() => {});
+  store.message = "已保存";
+  return true;
 }
 
 /** 复制文本；个别 WebView 不给 Clipboard API，退回临时 textarea。 */

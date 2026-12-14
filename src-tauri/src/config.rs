@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -190,6 +191,38 @@ pub fn validate_names(products: &[ProductConfig]) -> Result<()> {
     Ok(())
 }
 
+/// 改名后历史仍归同一个产品：按 GUID 对应旧配置，返回 旧应用名 → 新应用名。
+/// 只在两边 GUID 都唯一时配对：重复 GUID 时宁可不迁移，也不把别的产品记录搬走。
+pub fn rename_map(old: &[ProductConfig], new: &[ProductConfig]) -> HashMap<String, String> {
+    let old_unique = unique_ids(old);
+    let new_unique = unique_ids(new);
+    let mut map = HashMap::new();
+    for p in new {
+        let id = p.app_id.trim();
+        if id.is_empty() || !new_unique.contains(id) || !old_unique.contains(id) {
+            continue;
+        }
+        if let Some(prev) = old.iter().find(|q| q.app_id.trim() == id) {
+            if prev.app_name != p.app_name {
+                map.insert(prev.app_name.clone(), p.app_name.clone());
+            }
+        }
+    }
+    map
+}
+
+/// 在列表里只出现一次的 GUID。
+fn unique_ids(products: &[ProductConfig]) -> HashSet<&str> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for p in products {
+        let id = p.app_id.trim();
+        if !id.is_empty() {
+            *counts.entry(id).or_insert(0) += 1;
+        }
+    }
+    counts.into_iter().filter(|(_, n)| *n == 1).map(|(id, _)| id).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +324,26 @@ mod tests {
         b.app_name = "app".into();
         assert!(validate_names(&[a.clone()]).is_ok());
         assert!(validate_names(&[a, b]).is_err());
+    }
+
+    fn prod(name: &str, id: &str) -> ProductConfig {
+        ProductConfig { app_name: name.into(), app_id: id.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn rename_map_pairs_a_renamed_product_by_guid() {
+        let old = vec![prod("A", "G1"), prod("B", "G2"), prod("Keep", "G3")];
+        let new = vec![prod("A2", "G1"), prod("C", "G2"), prod("Keep", "G3")];
+        let map = rename_map(&old, &new);
+        assert_eq!(map.get("A").map(String::as_str), Some("A2"));
+        assert_eq!(map.get("B").map(String::as_str), Some("C"));
+        assert_eq!(map.len(), 2, "名字没变的 Keep 不该出现在映射里");
+    }
+
+    #[test]
+    fn rename_map_ignores_duplicate_guids() {
+        let old = vec![prod("A", "G1"), prod("B", "G1")];
+        let new = vec![prod("A2", "G1")];
+        assert!(rename_map(&old, &new).is_empty(), "GUID 重复时不能猜是哪一个");
     }
 }

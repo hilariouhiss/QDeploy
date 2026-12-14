@@ -29,7 +29,10 @@ fn save_config(state: State<'_, AppState>, cfg: config::Config) -> Result<(), St
     config::validate_names(&cfg.products).map_err(|e| e.to_string())?;
     // 保存时就挡住太浅的工作目录，别等跑起来才发现；留空按默认位置校验。
     manifest::deploy_root(&cfg.machine)?;
+    let old = state.config.lock().unwrap().clone();
     config::save(&cfg).map_err(|e| e.to_string())?;
+    // 改名后发版记录仍归同一个产品：按 GUID 认出旧名字，一次性迁到新名字。
+    history::rename_apps(&config::rename_map(&old.products, &cfg.products));
     *state.config.lock().unwrap() = cfg;
     Ok(())
 }
