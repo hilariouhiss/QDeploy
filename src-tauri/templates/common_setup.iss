@@ -12,7 +12,8 @@
 ;   SourceDir   暂存目录绝对路径，里面有 exe 和全部要打包的文件
 ;   OutputDir   安装包输出目录绝对路径
 ;   IsUpgrade   1 = 升级模式：先卸载旧版，装进不带版本号的固定目录；再装同一版本也只更新。
-;               0 = 保留模式：每个版本一个 <应用名>\<版本> 目录并存，只卸载同版本。
+;                   已安装版本更旧且纯双击时自动以 /SILENT 重启自身完成静默升级。
+;               0 = 保留模式：每个版本一个 <应用名>\<版本> 目录并存，只卸载同版本，不自动静默。
 ;
 ; 安装包必须叫 "<AppName> <AppVersion> Installer.exe"。QDeploy 靠这个文件名判断本次
 ; 是否成功，所以 OutputBaseFilename 不能改。
@@ -74,9 +75,127 @@ Name: "{autodesktop}\{#AppName} {#AppVersion}"; Filename: "{app}\{#AppExeName}";
 #endif
 
 [Code]
+#if IsUpgrade
+{ 内建 Exec/ShellExec 在安装开始前不能重新执行 Setup 自身，这里直接调 shell32。 }
+function ShellExecuteW(hwnd: HWND; lpOperation: String; lpFile: String;
+  lpParameters: String; lpDirectory: String; nShowCmd: Integer): THandle;
+  external 'ShellExecuteW@shell32.dll stdcall';
+#endif
+
 { 卸载会删掉注册表里的安装记录，所以先把旧安装位置记下来，安装目录推导靠它。 }
 var
   CapturedInstallLocation: String;
+#if IsUpgrade
+  InstalledVersion: String;
+#endif
+
+#if IsUpgrade
+{ 读旧安装的 DisplayVersion；读不到返回空串，后续版本比较视为无效、不自动静默。 }
+function ReadInstalledVersion(): String;
+var
+  SubKey: String;
+  Version: String;
+begin
+  Result := '';
+  SubKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{' + '{#AppGuid}' + '}_is1';
+
+  if RegQueryStringValue(HKCU, SubKey, 'DisplayVersion', Version) then
+  begin
+    Result := Trim(Version);
+    Exit;
+  end;
+  if RegQueryStringValue(HKLM64, SubKey, 'DisplayVersion', Version) then
+  begin
+    Result := Trim(Version);
+    Exit;
+  end;
+  if RegQueryStringValue(HKLM, SubKey, 'DisplayVersion', Version) then
+    Result := Trim(Version);
+end;
+
+{ 从 P 读一个纯数字版本段并去掉前导零；P 已越过末尾视为缺段 0。非法字符/尾点返回 False。 }
+function ReadVersionPart(S: String; var P: Integer; var Digits: String): Boolean;
+var
+  StartPos: Integer;
+begin
+  Result := False;
+  Digits := '';
+  if P > Length(S) then
+  begin
+    Digits := '0';
+    Result := True;
+    Exit;
+  end;
+
+  StartPos := P;
+  while (P <= Length(S)) and (S[P] >= '0') and (S[P] <= '9') do
+    P := P + 1;
+  if P = StartPos then
+    Exit;
+
+  while (StartPos < P) and (S[StartPos] = '0') do
+    StartPos := StartPos + 1;
+  if StartPos = P then
+    Digits := '0'
+  else
+    Digits := Copy(S, StartPos, P - StartPos);
+
+  if P <= Length(S) then
+  begin
+    if S[P] <> '.' then
+      Exit;
+    P := P + 1;
+    if P > Length(S) then
+      Exit;
+  end;
+  Result := True;
+end;
+
+{ A 旧于 B 返回 -1，相等 0，A 新于 B 返回 1，任一无法解析返回 2。
+  按数字段比较，缺段按 0：1.2.9 < 1.2.10，1.2 = 1.2.0；去掉前导零再比长度，不溢出。 }
+function CompareVersionStrings(A, B: String): Integer;
+var
+  PA, PB: Integer;
+  VA, VB: String;
+begin
+  Result := 2;
+  if (A = '') or (B = '') then
+    Exit;
+
+  PA := 1;
+  PB := 1;
+  Result := 0;
+  while (PA <= Length(A)) or (PB <= Length(B)) do
+  begin
+    if not ReadVersionPart(A, PA, VA) then
+    begin
+      Result := 2;
+      Exit;
+    end;
+    if not ReadVersionPart(B, PB, VB) then
+    begin
+      Result := 2;
+      Exit;
+    end;
+    if Length(VA) <> Length(VB) then
+    begin
+      if Length(VA) < Length(VB) then
+        Result := -1
+      else
+        Result := 1;
+      Exit;
+    end;
+    if VA <> VB then
+    begin
+      if VA < VB then
+        Result := -1
+      else
+        Result := 1;
+      Exit;
+    end;
+  end;
+end;
+#endif
 
 procedure SplitCommandLine(CommandLine: String; var ExePath: String; var Params: String);
 var
@@ -212,6 +331,22 @@ begin
 
   { 必须在卸载之前读：卸载会删掉注册表记录 }
   CapturedInstallLocation := ReadInstallLocation();
+
+#if IsUpgrade
+  { 已装版本更旧且是纯双击：先以 /SILENT 重启自身（保留进度窗口），外层不碰旧版。
+    同版本/更旧版本、版本无法解析、已有参数或本实例已静默时都继续走正常流程。 }
+  InstalledVersion := ReadInstalledVersion();
+  if (not WizardSilent()) and (ParamCount = 0)
+    and (CapturedInstallLocation <> '')
+    and (CompareVersionStrings(InstalledVersion, '{#AppVersion}') = -1) then
+  begin
+    if ShellExecuteW(0, '', ExpandConstant('{srcexe}'), '/SILENT /SP- /NORESTART', '', SW_SHOWNORMAL) > 32 then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+#endif
 
   { 当前用户安装记录 }
   if not TryUninstallPrevious(HKCU) then

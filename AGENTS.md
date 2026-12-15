@@ -56,6 +56,7 @@ QDeploy 是 Windows 桌面工具：把「Qt exe → windeployqt 部署 → 生�
 - 九阶段是产品模型：改流程要同时改 `runner::STAGES`、`src/types.ts::STAGE_NAMES`，并核对 README 的「内置模板」。
 - 配置结构在 `config.rs` 与 `src/types.ts` 一一对应，都靠 `serde(rename_all = "camelCase")` 和 `#[serde(default)]`；改字段两边一起改，并保证旧的 `config.json` 仍能读。
 - 模板契约：`iss.rs::render` 给出的 6 个 define 与模板里的 `{#...}` 一一对应，改一边就同时改模板、`iss.rs` 和 README；`iss` 的单测会挡。`IsUpgrade` 是安装布局开关（1 = 卸旧版装固定目录，0 = 每版一个版本目录），取值来自产品的 `installMode`。
+- 升级模式安装包的自动静默入口在模板 `[Code]`：仅当 `IsUpgrade=1`、不是已静默实例、`ParamCount=0`、有旧安装且旧 `DisplayVersion` 严格低于 `{#AppVersion}` 时，用 `ShellExecuteW@shell32.dll` 以 `/SILENT /SP- /NORESTART` 重启自身，成功则外层在卸载旧版之前退出。Inno 内建 `Exec`/`ShellExec` 不能重启 Setup 自身，别改回去；版本无法解析/缺失必须退回向导；改这段要同步 `iss.rs` 的模板契约测试并实机验证。
 
 ## 约定
 

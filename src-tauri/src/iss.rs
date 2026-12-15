@@ -235,6 +235,70 @@ mod tests {
         );
     }
 
+    /// 自动静默只属于升级模式：必须是纯双击、非静默、有旧安装且旧版严格低于新版。
+    #[test]
+    fn upgrade_relaunch_requires_plain_double_click_on_an_older_install() {
+        let init = TEMPLATE
+            .split("function InitializeSetup(): Boolean;")
+            .nth(1)
+            .and_then(|s| s.split("function GetDefaultDirName").next())
+            .expect("模板要有 InitializeSetup");
+        let gate = init.find("#if IsUpgrade").expect("自动静默必须只在 IsUpgrade 分支编译");
+        let end = init[gate..].find("#endif").expect("IsUpgrade 分支要有 #endif");
+        let upgrade = &init[gate..gate + end];
+
+        for needle in [
+            "not WizardSilent()",
+            "ParamCount = 0",
+            "CapturedInstallLocation <> ''",
+            "CompareVersionStrings(InstalledVersion, '{#AppVersion}') = -1",
+            "ShellExecuteW(0, '', ExpandConstant('{srcexe}'), '/SILENT /SP- /NORESTART', '', SW_SHOWNORMAL) > 32",
+        ] {
+            assert!(upgrade.contains(needle), "升级模式自动静默缺条件或参数：{needle}");
+        }
+        assert!(
+            TEMPLATE.contains("ShellExecuteW@shell32.dll"),
+            "内建 Exec/ShellExec 不能重启自身，需要 ShellExecuteW"
+        );
+        for helper in ["function ReadInstalledVersion", "function CompareVersionStrings"] {
+            assert!(TEMPLATE.contains(helper), "模板缺版本比较辅助函数：{helper}");
+        }
+        assert!(
+            !upgrade.contains("/SUPPRESSMSGBOXES"),
+            "自动静默失败时错误对话框仍要可见"
+        );
+    }
+
+    /// 重启必须在卸载旧版之前；失败（返回值 <= 32）继续正常向导，只有成功才退出外层。
+    #[test]
+    fn upgrade_relaunch_runs_before_uninstall_and_falls_back_to_wizard() {
+        let init = TEMPLATE
+            .split("function InitializeSetup(): Boolean;")
+            .nth(1)
+            .and_then(|s| s.split("function GetDefaultDirName").next())
+            .expect("模板要有 InitializeSetup");
+        let gate = init.find("#if IsUpgrade").expect("自动静默必须只在 IsUpgrade 分支编译");
+        let end = init[gate..].find("#endif").expect("IsUpgrade 分支要有 #endif");
+        let upgrade = &init[gate..gate + end];
+
+        let launch = upgrade.find("if ShellExecuteW(").expect("要有 ShellExecuteW 启动判断");
+        let launcher = &upgrade[launch..];
+        let branch_end = launcher.find("end;").expect("启动判断要有 end;");
+        let success = &launcher[..branch_end];
+        assert!(success.contains("> 32 then"), "只有 ShellExecuteW 返回值大于 32 才算成功");
+        assert!(success.contains("Result := False;"), "启动成功要阻止当前外层向导");
+        assert!(success.contains("Exit;"), "启动成功要立刻退出，不执行旧版卸载");
+        assert_eq!(
+            upgrade.matches("Exit;").count(),
+            1,
+            "启动失败不能退出，要继续走正常向导"
+        );
+
+        let relaunch_at = init.find("ShellExecuteW(").expect("InitializeSetup 要调用 ShellExecuteW");
+        let uninstall_at = init.find("TryUninstallPrevious(HKCU)").expect("InitializeSetup 要卸载旧版");
+        assert!(relaunch_at < uninstall_at, "自动静默判断必须先于卸载旧版");
+    }
+
     #[test]
     fn template_script_needs_no_config() {
         let script = script_for(&Config::default(), None).unwrap();
