@@ -10,6 +10,7 @@
 - 新增 Tauri command `copy_installer(path)`；Rust 侧用 CF_HDROP 写剪贴板，路径不存在、不是文件或不是绝对路径时返回中文错误，前端把它显示在页面提示条。
 - 从未运行、上次失败、仅部署（没有安装包）的行不显示按钮；批量运行期间也不显示，避免复制到正在被 ISCC 重写的文件。
 - 不改 `config.json`、不写新的持久化数据；旧历史记录照常读取。
+- 已随上游 SolidJS 重写把按钮和 store 封装迁到 `.tsx` / Solid 信号，行为不变。
 
 ## Capabilities
 
@@ -23,8 +24,8 @@
 
 ## Impact
 
-- 前端：`src/views/ProductsView.vue`（行按钮）、`src/store.ts`（`copyInstaller` 封装 invoke 与错误提示）。
+- 前端：`src/views/ProductsView.tsx`（Solid 行按钮）、`src/store.ts`（`copyInstaller` 封装 invoke 与错误提示）。
 - 后端：新增 `src-tauri/src/clipboard.rs`，`src-tauri/src/lib.rs` 注册 command。
-- 依赖：新增直接依赖 `windows-sys`（其 0.61.2 已在 `Cargo.lock` 的传递依赖中，不产生新的下载）。
+- 依赖：新增直接依赖 `windows-sys`（最终版本 `0.101.0`，随依赖升级一起更新）。
 - 兼容性：无配置或历史数据迁移；没有安装包的旧记录只是不显示按钮。
 - 文档：`README.md`、`AGENTS.md` 各补一行。

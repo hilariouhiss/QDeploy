@@ -2,10 +2,10 @@
 
 ## Context
 
-- 安装包路径已经在 `history.json` 的 `installer` 字段里，前端 `lastRun(appName).installer` 直接拿得到（`src/store.ts:99-104`，`src/types.ts:59-69`）；列表行目前唯一的行内操作是失败时的「重试」（`src/views/ProductsView.vue:263-272`）。
-- 仓库规则：文件与进程操作只在 Rust 侧、前端走 command、参数 camelCase（`AGENTS.md:52`）；invoke 与错误提示集中在 `store.ts`（`AGENTS.md:46`）；面向用户的错误是中文（`AGENTS.md:59`）。
-- 现状没有剪贴板依赖（`src-tauri/Cargo.toml:14-23`）。Windows 上「粘贴出来是文件」只有 CF_HDROP 一条路。
-- `windows-sys 0.61.2` 已经是传递依赖（`src-tauri/Cargo.lock:4524-4531`），所需的 `OpenClipboard`/`SetClipboardData`/`GlobalAlloc`/`CF_HDROP`/`DROPFILES` 符号齐全。
+- 安装包路径已经在 `history.json` 的 `installer` 字段里，前端 `lastRun(appName).installer` 直接拿得到（`src/store.ts`，`src/types.ts`）；列表行现有行内操作是失败时的「重试」和成功产出安装包后的「复制安装包」（`src/views/ProductsView.tsx`）。
+- 仓库规则：文件与进程操作只在 Rust 侧、前端走 command、参数 camelCase（`AGENTS.md`）；invoke 与错误提示集中在 `store.ts`；面向用户的错误是中文。
+- 现状没有剪贴板依赖（`src-tauri/Cargo.toml`）。Windows 上「粘贴出来是文件」只有 CF_HDROP 一条路。
+- 后端已直接依赖 `windows-sys 0.101.0`（features：`Win32_System_DataExchange`、`Win32_System_Memory`、`Win32_System_Ole`、`Win32_UI_Shell`），所需的 `OpenClipboard`/`SetClipboardData`/`GlobalAlloc`/`CF_HDROP`/`DROPFILES` 符号齐全。
 
 ## Goals / Non-Goals
 
@@ -26,11 +26,12 @@
 
 1. **用 CF_HDROP 写文件拖放列表，而不是复制路径文本。** 路径文本交给对方打不开文件；「复制安装包」要的是文件本身。备选「复制路径」（前端 3 行、无依赖）被否。
 2. **新增 `src-tauri/src/clipboard.rs`。** unsafe 只集中在一个函数里；`dropfiles_blob` 与 `checked_installer_file` 是纯函数，可在同文件 `#[cfg(test)]` 里钉住。
-3. **`windows-sys` 作为直接依赖**（features：`Win32_System_DataExchange`、`Win32_System_Memory`、`Win32_System_Ole`、`Win32_UI_Shell`）。它在依赖图里，不产生新下载。备选手写 `extern "system"`（unsafe 面积更大、难审）和 PowerShell `Set-Clipboard -Path`（起进程、依赖外部壳）都被否。
+3. **`windows-sys` 作为直接依赖。** 备选手写 `extern "system"`（unsafe 面积更大、难审）和 PowerShell `Set-Clipboard -Path`（起进程、依赖外部壳）都被否。
 4. **command 接收现成路径，不在后端重拼文件名。** 路径来自 history，与打包时的命名规则同源；`checked_installer_file` 只校验：非空、绝对路径、是文件。
 5. **按钮只在 `!store.running && lastRun.ok && installer` 时出现。** 与「重试」的行内条件写法一致；运行中安装包可能正被 ISCC 重写。
-6. **成功用按钮文案 1.2s 的「已复制」反馈；失败只写 `store.message`。** 与 `openDir` / 现有复制按钮一致，不额外造通知组件。
+6. **成功用按钮文案 1.2s 的「已复制」反馈；失败经 `setMessage` 写提示。** 与 `openDir` / 现有复制按钮一致，不额外造通知组件。
 7. **先校验再打开剪贴板。** 校验失败时完全不碰剪贴板，满足「原有内容不变」。
+8. **Solid 端口沿用同一行为。** `ProductsView.tsx` 用 `createSignal` 记复制结果、`onClick` 里 `stopPropagation()` 阻止打开详情，再异步调用 `copyInstaller`。
 
 ## Risks / Trade-offs
 
@@ -43,7 +44,7 @@
 
 ## Migration Plan
 
-无持久化结构变更，不需要迁移。回滚：删掉按钮与 command，`windows-sys` 可直接移除。
+无持久化结构变更，不需要迁移。回滚：删掉按钮与 command，`windows-sys` 若没有其他用途可直接移除。
 
 ## Open Questions
 

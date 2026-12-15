@@ -2,48 +2,49 @@
 
 ## Context
 
-- `history.json` 的记录只有 `appName`（`src-tauri/src/history.rs:7-18`），前端 `lastRun` 也按应用名匹配（`src/store.ts:99-104`）；改名后旧记录永远对不上。
-- 产品配置里已经有稳定标识 `appId`（GUID，`src-tauri/src/config.rs:24-33`），保存时会校验格式（`config.rs:165-178`），但没有校验唯一性。
-- `save_config` 是唯一写配置的入口（`src-tauri/src/lib.rs:26-34`），改名一定经过它。
-- 版本覆盖现在是自由输入（`src/views/ProductView.vue:338-341`），值是完整版本号，`iss::version_short` 取去掉最后一段的短版本（`src-tauri/src/iss.rs:40-50`）。
-- 安装目录由模板的 `GetDefaultDirName` 拼出，`AppVerName` 与 `[Icons]` 都带版本号（`src-tauri/templates/common_setup.iss:27,64-65,172-203`）。
-- windeployqt 参数区整个包在 `<label class="field">` 里（`src/views/ProductView.vue:342-362`），label 会把空白点击转给第一个可标记控件（第一个 chip）。
+- `history.json` 的记录只有 `appName`（`src-tauri/src/history.rs`），前端 `lastRun` 也按应用名匹配（`src/store.ts`）；改名后旧记录永远对不上。
+- 产品配置里已经有稳定标识 `appId`（GUID，`src-tauri/src/config.rs`），保存时会校验格式，但没有校验唯一性。
+- `save_config` 是唯一写配置的入口（`src-tauri/src/lib.rs`），改名一定经过它。
+- 版本覆盖在合并后的 Solid 详情页里编辑（`src/views/ProductView.tsx`），值是完整版本号，`iss::version_short` 取去掉最后一段的短版本（`src-tauri/src/iss.rs`）。
+- 上游安装方式用产品字段 `installMode`（`upgrade` / `keep`，老配置缺省为 `keep`）驱动模板的 `IsUpgrade`。安装目录由模板的 `GetDefaultDirName` 拼出，`AppVerName` 与 `[Icons]` 原样带版本号（`src-tauri/templates/common_setup.iss`）。
+- windeployqt 参数区若用 `<label class="field">` 整个包住，label 会把空白点击转给第一个可标记控件（第一个 chip）；Solid 重写前的 Vue 详情页就是这样，迁到 TSX 时必须继续用普通容器。
 
 ## Goals / Non-Goals
 
 **Goals:**
 
 - 改名保存后历史、最近一次运行与安装包路径仍归这个产品。
-- 版本覆盖的「要不要覆盖」和「覆盖成什么」分开，避免自由输入框的歧义。
-- 新安装的目录、快捷方式和卸载列表都不带版本号。
+- 版本覆盖的「要不要覆盖」和「覆盖成什么」分开，避免自由输入框的歧义；手动覆盖下编辑（包括删空重输）不会把输入框藏掉。
+- 新建产品默认的 `upgrade` 模式安装目录、快捷方式都不带版本号；老配置的 `keep` 模式保留版本目录和带版本号的快捷方式；两种模式「程序和功能」显示名都只带应用名。
 - 参数区空白点击不再误触 chip。
 
 **Non-Goals:**
 
 - 不把历史记录改成按 GUID 关联（旧记录没有 GUID，仍然靠改名迁移）。
 - 不自动删除旧版本留下的 `<父目录>\<版本号>` 目录或旧名工作目录。
-- 不改安装包文件名规则，也不动同版本检测逻辑。
-- 不改 `config.json` / `history.json` 的字段结构。
+- 不改安装包文件名规则，也不改变上游两种安装方式各自的卸载策略。
+- 不改 `config.json` / `history.json` 的字段结构；`installMode` 由上游安装方式改动引入。
 
 ## Decisions
 
 1. **改名迁移按 GUID 配对，只在两边 GUID 都唯一时生效。** 比按列表位置可靠（支持重排/增删），比按名字可靠（名字正是要改的东西）；重复 GUID 时宁可不迁移，也不把别人的记录搬走。
 2. **一次读改写 `history.json`。** 互换名字（A↔B）时逐条 rename 会撞车；先建 `旧名→新名` 映射再单遍应用，天然正确。
 3. **保存顺序：先写配置，再迁历史。** 配置是事实来源；配置写失败就不该动历史。迁移是尽力而为，失败不影响已保存的配置。
-4. **保存成功后前端重读历史**（`store.saveConfig` 里 `fetchHistory`），否则内存里的旧名字记录要等下次刷新才消失。
-5. **版本覆盖下拉用本地状态而不是直接由值推导。** exe 没有版本资源时覆盖值是空的，但下拉必须能停在「手动覆盖」让用户输入；切换产品时按新产品的值重置。
-6. **模板在升级时识别版本号目录。** `GetDefaultDirName` 读旧 `InstallLocation`：最后一段是「可选 v + 数字和点」时取父目录，否则沿用旧目录。这样旧的 `...\SATB\v1.1.5` 会升级到 `...\SATB`，而已是不带版本号的目录不会被再退一层。
-7. **显示名显式设成 `AppName`。** Inno 的 `AppVerName` 默认是「名字 + 版本」，必须显式覆盖；`AppVersion` 保留，供注册表 `DisplayVersion` 和同版本检测。
-8. **参数区容器 `<label>` 换成 `<div class="field">`。** `.field` 样式是类选择器，换成 div 不影响布局，也不会再转发点击。
+4. **保存成功后前端重读历史**（`store.saveConfig` 里 `fetchHistory`），否则内存里的旧名字记录要等下次刷新才消失；提示统一走 Solid 的 `setMessage`，不直接写 `store.message`。
+5. **版本覆盖下拉用本地选择状态，而不是每次渲染都从值推导。** Solid 里用 `overrideChoice = { appId, on }` 记住用户在当前产品上手动选过的状态：选「手动覆盖」时若值为空就填入刚探测到的 exe 版本；在输入框里编辑（包括删空）也记为手动，所以删掉最后一个字符不会让下拉跳回「不覆盖」并把输入框卸载；切到别的产品按它的 `appId` 和已保存值重新推导，不写 effect。
+6. **两种安装布局沿用上游的 `IsUpgrade` 语义。** `upgrade`：卸载任意旧版后装进固定目录，旧路径最后一段若是版本号（可选 v + 数字和点）退到父目录，快捷方式不带版本号。`keep`：只卸载同版本，每版一个兄弟版本目录，快捷方式带版本号；旧路径是固定目录时在当前目录下拼版本号，不跑到上一级。
+7. **「程序和功能」显示名显式设成 `AppName`。** 两种模式下 `AppVerName={#AppName}`，不跟随 `AppVersion`；`AppVersion` 保留，供注册表 `DisplayVersion` 和同版本检测。安装包文件名和 `OutputBaseFilename` 不变。
+8. **参数区容器换成 `<div class="field">`，版本区也从 `<label>` 改为 `<div>`。** `.field` 样式是类选择器，换成 div 不影响布局，也不会把空白点击转发给第一个按钮或 select。
 
 ## Risks / Trade-offs
 
 - [改 GUID 的同时改名字] → 无法配对，历史留在旧名下；产品从空历史开始（可接受，GUID 变了本来就当成另一个产品）。
 - [重复 GUID 的配置] → 不迁移，避免误迁；这类配置本身就不合法，界面上不新增校验。
-- [旧版本目录残留] → 从 `...\SATB\v1.1.5` 升级到 `...\SATB` 后旧目录仍在，卸载也不会删它；由用户手动清理，不自动删。
-- [版本号目录识别是启发式] → 只认「数字和点」（可带 v 前缀）；应用目录恰好叫 `2024.10` 会被误判，概率低，注释里写明。
+- [从旧版本目录切到升级模式] → 只卸载注册表里记录的那个旧版本并装到父目录，曾并存的其他兄弟版本目录不会被卸载，需要手动清理。
+- [版本号目录识别是启发式] → 只认「数字和点」（可带 v 前缀）；应用目录恰好叫 `2024.10` 会被误判，概率低。
 - [改名时正在运行] → 运行线程开始时拿的是旧名字快照，结束后会追加一条旧名记录；改名发生在运行中属于边角情况，不额外处理。
+- [手动覆盖删空重输] → 由 `editOverride` 在输入事件里先记为手动，避免输入框在清空瞬间消失；该交互没有前端自动化用例，靠手测与类型检查兜底。
 
 ## Migration Plan
 
-无配置结构变化。历史迁移在第一次改名保存时发生，幂等（映射为空就什么都不做）。回滚只需去掉迁移调用，历史保持迁移后的样子。
+本 change 不新增配置结构。老配置没有 `installMode` 时由上游逻辑默认为 `keep`，安装布局保持原样；新产品使用 `upgrade`。历史迁移在第一次改名保存时发生，幂等（映射为空就什么都不做）。回滚只需去掉迁移调用，历史保持迁移后的样子。
