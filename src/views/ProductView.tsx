@@ -80,6 +80,14 @@ export default function ProductView() {
     else if (!cur.versionOverride.trim()) patchProduct(index(), { versionOverride: exeVersion() });
   }
 
+  /** 在输入框里编辑（包括删空重输）就是手动覆盖，不能让下拉在删空时自动跳回「不覆盖」。 */
+  function editOverride(value: string) {
+    const cur = p();
+    if (!cur) return;
+    setOverrideChoice({ appId: cur.appId, on: true });
+    patchProduct(index(), { versionOverride: value });
+  }
+
   async function copyLog() {
     if (!(await copyText(logText()))) return;
     setCopied(true);
@@ -505,9 +513,7 @@ export default function ProductView() {
                         style="margin-top: 6px"
                         placeholder="完整版本号，如 2.3.4.5"
                         value={product().versionOverride}
-                        onInput={(e) =>
-                          patchProduct(index(), { versionOverride: e.currentTarget.value })
-                        }
+                        onInput={(e) => editOverride(e.currentTarget.value)}
                       />
                     </Show>
                   </div>
