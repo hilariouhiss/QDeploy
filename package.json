@@ -1,6 +1,6 @@
 {
   "name": "qdeploy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,14 +11,16 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@kobalte/core": "^2.1.0",
+    "@solidjs/web": "^2.0.5",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
-    "vue": "^3.5.47"
+    "solid-js": "^2.0.5"
   },
   "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
-    "@vitejs/plugin-vue": "^6.1.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",

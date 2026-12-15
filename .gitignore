@@ -9,3 +9,4 @@ src-tauri/gen/
 *.log
 .superpowers/
 .taste-skill/
+.zcode/

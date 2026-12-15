@@ -534,6 +534,15 @@ h1 {
 .tr .act {
   justify-self: end;
 }
+/* Kobalte 的 Checkbox 根节点占住表格第一列，Control 才是那个 18px 的方框。 */
+.checkwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 .check {
   position: relative;
   width: 18px;
@@ -548,11 +557,11 @@ h1 {
 .check:hover {
   border-color: var(--muted);
 }
-.check.on {
+.check[data-checked] {
   border-color: var(--accent);
   background: var(--accent);
 }
-.check.on::after {
+.check[data-checked]::after {
   content: "";
   position: absolute;
   left: 5px;

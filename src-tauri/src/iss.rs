@@ -22,15 +22,21 @@ pub struct IssScript {
     pub path: String,
 }
 
+/// 安装方式为 `upgrade` 时卸旧版、装进固定目录；其余（含空串、老配置）都是保留模式。
+pub fn is_upgrade(p: &ProductConfig) -> bool {
+    p.install_mode.trim() == "upgrade"
+}
+
 /// The one script QDeploy hands to ISPP: every value the template needs, worked out elsewhere.
 pub fn render(p: &ProductConfig, version: &str, source_dir: &Path, output_dir: &Path) -> String {
     let mut script = format!(
-        "#define AppName {}\n#define AppGuid {}\n#define AppVersion {}\n#define SourceDir {}\n#define OutputDir {}\n",
+        "#define AppName {}\n#define AppGuid {}\n#define AppVersion {}\n#define SourceDir {}\n#define OutputDir {}\n#define IsUpgrade {}\n",
         q(&p.app_name),
         q(&p.app_id),
         q(version),
         q(&source_dir.to_string_lossy()),
-        q(&output_dir.to_string_lossy())
+        q(&output_dir.to_string_lossy()),
+        if is_upgrade(p) { 1 } else { 0 }
     );
     script.push_str("#include \"common_setup.iss\"\n");
     script
@@ -109,14 +115,40 @@ mod tests {
              #define AppVersion \"1.2.3\"\n\
              #define SourceDir \"D:\\QDeploy\\staging\\AlphaTool\"\n\
              #define OutputDir \"D:\\QDeploy\\installers\"\n\
+             #define IsUpgrade 0\n\
              #include \"common_setup.iss\"\n"
         );
+    }
+
+    /// 只有 upgrade 才让模板走固定目录 + 卸旧版；空串和老配置都必须是 0。
+    #[test]
+    fn install_mode_sets_the_upgrade_define() {
+        let mut p = product();
+        assert!(!is_upgrade(&p), "默认（keep）不应升级");
+        p.install_mode = "upgrade".into();
+        assert!(is_upgrade(&p));
+        p.install_mode = " UPGRADE ".into();
+        assert!(!is_upgrade(&p), "取值要精确匹配，不做大小写宽容");
+
+        let script = render(&p, "1.2.3", Path::new("D:\\s"), Path::new("D:\\o"));
+        assert!(script.contains("#define IsUpgrade 0\n"), "{script}");
+
+        p.install_mode = "upgrade".into();
+        let script = render(&p, "1.2.3", Path::new("D:\\s"), Path::new("D:\\o"));
+        assert!(script.contains("#define IsUpgrade 1\n"), "{script}");
     }
 
     /// The template must not go back to guessing values or including generated neighbours.
     #[test]
     fn template_uses_only_generated_defines() {
-        for needle in ["{#AppName}", "{#AppGuid}", "{#AppVersion}", "{#SourceDir}", "{#OutputDir}"] {
+        for needle in [
+            "{#AppName}",
+            "{#AppGuid}",
+            "{#AppVersion}",
+            "{#SourceDir}",
+            "{#OutputDir}",
+            "{#IsUpgrade}",
+        ] {
             assert!(TEMPLATE.contains(needle), "模板缺 {needle}");
         }
         for gone in ["local.iss", ".deploy.iss", "GetVersionNumbersString"] {
@@ -153,21 +185,54 @@ mod tests {
         );
     }
 
-    /// 版本号只用来命名安装包和做同版本检测：安装目录、快捷方式、Add/Remove 显示名都不带它。
+    /// 升级模式（固定目录）下「程序和功能」显示名和快捷方式都不带版本号；
+    /// 保留模式仍按版本目录并存，快捷方式保留版本号以便区分。
     #[test]
-    fn install_path_and_display_name_drop_the_version() {
-        let default_dir = TEMPLATE.split("function GetDefaultDirName").nth(1).expect("模板要有 GetDefaultDirName");
-        assert!(!default_dir.contains("{#AppVersion}"), "默认安装目录不能再拼版本号");
+    fn upgrade_mode_drops_version_from_names() {
         assert!(
             TEMPLATE.lines().any(|l| l == "AppVerName={#AppName}"),
             "「程序和功能」里的显示名只带应用名"
         );
+
+        let icons = TEMPLATE
+            .split("#if IsUpgrade")
+            .nth(1)
+            .and_then(|s| s.split("#endif").next())
+            .expect("快捷方式要按 IsUpgrade 分支");
+        let (upgrade, keep) = icons.split_once("#else").expect("保留模式也要有快捷方式分支");
         for dir in ["{autoprograms}", "{autodesktop}"] {
+            let upgraded = upgrade
+                .lines()
+                .find(|l| l.contains(dir))
+                .unwrap_or_else(|| panic!("升级模式缺 {dir} 快捷方式"));
             assert!(
-                !TEMPLATE.lines().any(|l| l.contains(dir) && l.contains("{#AppVersion}")),
-                "{dir} 快捷方式名不能带版本号"
+                !upgraded.contains("{#AppVersion}"),
+                "升级模式的 {dir} 快捷方式名不能带版本号"
+            );
+            let kept = keep
+                .lines()
+                .find(|l| l.contains(dir))
+                .unwrap_or_else(|| panic!("保留模式缺 {dir} 快捷方式"));
+            assert!(
+                kept.contains("{#AppVersion}"),
+                "保留模式的 {dir} 快捷方式仍要带版本号区分版本"
             );
         }
+
+        let dir_fn = TEMPLATE.split("function GetDefaultDirName").nth(1).expect("模板要有 GetDefaultDirName");
+        let upgrade_arm = dir_fn
+            .split("if {#IsUpgrade} = 1 then")
+            .nth(1)
+            .and_then(|s| s.split("\n    end\n    else").next())
+            .expect("默认目录要按安装方式分支");
+        assert!(
+            !upgrade_arm.contains("{#AppVersion}"),
+            "升级模式的默认安装目录不能再拼版本号"
+        );
+        assert!(
+            dir_fn.contains("ExpandConstant('{autopf}') + '\\{#AppName}\\{#AppVersion}'"),
+            "保留模式首次安装仍落在 <应用名>\\<版本号>"
+        );
     }
 
     #[test]
